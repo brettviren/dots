@@ -1,0 +1,57 @@
+#+title: dots
+
+Idempotent, content-addressed deployment of per-host config fragments from
+vcsh-tracked sources.
+
+* Idea
+
+vcsh tracks /fragments/ and a manifest (=~/.config/dots/config.toml=).  =dots
+apply= assembles the real config for /this/ host and runs follow-up actions.
+It only does work that is needed:
+
+- Every node has a *key*: hash of its definition, the content of everything it
+  reads, and the *output digests* of the nodes it needs.  It runs only if the
+  key differs from the last recorded one, or if the thing it manages has drifted.
+- Decisions never depend on whether an upstream node /ran/, only on digests.
+  A clean upstream does not hide a stale downstream; an upstream that reran
+  but produced identical output does not force its consumers to run.
+- *Transient* nodes (intermediates) may be deleted freely.  They are rebuilt
+  on demand, only for a consumer that must run.
+
+* Node kinds
+
+| kind        | manages                                                              |
+|-------------+----------------------------------------------------------------------|
+| =copy=      | a file's content                                                     |
+| =symlink=   | a link to the first existing candidate (=x.@host=, then =x.default=)  |
+| =toml-merge= | a few /owned/ keys of a TOML file an application also edits         |
+| =cmd=       | a command: trigger, build step (=outputs=), probe (=check=)           |
+
+Paths accept =~=, =$VAR= and =@host @state @cache @config=.  Host selectors
+(=where=) use dee's grammar: =NAME=, =TAG=, =a+b=, =a,b=, =!a=, =*=.
+
+=toml-merge= sets owned keys from fragments (tables merge, arrays
+concatenate), deletes owned keys no fragment provides, preserves everything
+else byte for byte, writes atomically, and takes an optional lock.
+
+* Commands
+
+- =dots plan [-v] [--check]=   what would change (read-only)
+- =dots apply [--force NODE]=  make it so (serialised by a host-wide lock)
+- =dots status= / =dots lint=  last-applied times / manifest and vcsh checks
+- =dots kick=                  ask for an apply (what hooks do)
+- =dots install [--enable]=    systemd user units; see below
+
+* Hooks
+
+A hook only has to leave a kick.  =dots install= writes =dots-apply.service=,
+=dots-apply.path= (starts the service while the kick file exists, so kicks that
+arrive mid-apply or with no user manager are not lost) and, if dee is present,
+a drop-in making =dee-sync.service= run after =dots-apply.service=.
+
+* Rules
+
+- A file is either tracked by vcsh or written by dots, never both: git would
+  rewrite it at checkout, before any hook runs.  =dots lint= and every apply
+  check this (override: =allow_tracked = true=).
+- State (stamps, logs) is per host, in =$XDG_STATE_HOME/dots=; never in vcsh.

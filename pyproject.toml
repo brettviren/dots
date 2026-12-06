@@ -1,0 +1,25 @@
+[project]
+name = "dots"
+version = "0.1.0"
+description = "Idempotent, content-addressed deployment of per-host config fragments from vcsh-tracked sources"
+readme = {file = "README.org", content-type = "text/org"}
+authors = [
+    { name = "Brett Viren", email = "brett.viren@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.5.1",
+    "tomlkit>=0.15.3",
+]
+
+[project.scripts]
+dots = "dots:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
