@@ -39,6 +39,8 @@ else byte for byte, writes atomically, and takes an optional lock.
 - =dots plan [-v] [--check]=   what would change (read-only)
 - =dots apply [--force NODE]=  make it so (serialised by a host-wide lock)
 - =dots status= / =dots lint=  last-applied times / manifest and vcsh checks
+- =dots push|pull|commit ARGS= aliases for =vcsh dots push|pull|commit ARGS= (exec'd, so
+                               the editor, terminal and exit status are vcsh's)
 - =dots kick=                  ask for an apply (what hooks do)
 - =dots install [--enable]=    systemd user units; see below
 
@@ -48,6 +50,17 @@ A hook only has to leave a kick.  =dots install= writes =dots-apply.service=,
 =dots-apply.path= (starts the service while the kick file exists, so kicks that
 arrive mid-apply or with no user manager are not lost) and, if dee is present,
 a drop-in making =dee-sync.service= run after =dots-apply.service=.
+
+* Restarting things that do not re-read their config
+
+Add a =cmd= node that =needs= the node producing the config.  It runs only when
+that node's /output/ changed, so a fragment edit that changes nothing restarts
+nothing.  Two traps for daemons:
+
+- Under =dots-apply.service= (a oneshot unit) a daemon started by the command is
+  killed when the unit ends.  Start it with =systemd-run --user --scope= when
+  =$INVOCATION_ID= is set; the scope outlives the unit.
+- Check for "is it running" in the command: no daemon means nothing to restart.
 
 * Rules
 

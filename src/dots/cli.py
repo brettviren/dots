@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from . import app, paths, selector
+from . import app, paths, selector, vcsh
 from .errors import DotsError
 from .install import install as do_install
 from .tracked import tracked_files
@@ -223,3 +223,19 @@ def install(with_dee, enable, exe, dry_run):
                 click.echo("".join("    " + ln for ln in text.splitlines(True)))
 
     _run(go)
+
+
+def _alias(sub: str) -> None:
+    @main.command(
+        sub,
+        context_settings={"ignore_unknown_options": True},
+        short_help=f"Alias for `vcsh {vcsh.REPO} {sub}`.",
+        help=f"Alias for `vcsh {vcsh.REPO} {sub}`; every further argument is passed through.",
+    )
+    @click.argument("args", nargs=-1, type=click.UNPROCESSED)
+    def alias(args):
+        _run(lambda: vcsh.run(sub, args))
+
+
+for _sub in vcsh.ALIASES:
+    _alias(_sub)
