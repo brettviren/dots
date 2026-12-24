@@ -25,12 +25,11 @@ from pathlib import Path
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
-from .. import selector
 from ..atomic import flock, write_atomic
 from ..config import Node
 from ..digest import json_digest, sha
-from ..errors import ConfigError, NodeError, SelectorError
-from .base import Ctx, Eval, Kind, as_list, check_opts, require_str
+from ..errors import ConfigError, NodeError
+from .base import Ctx, Eval, Kind, check_opts, require_str
 
 
 def get_path(data: dict, dotted: str):
@@ -145,16 +144,15 @@ class TomlMergeKind(Kind):
             extra = set(src) - {"path", "where", "optional"}
             if extra:
                 raise ConfigError(f"{where}: unknown option(s) {', '.join(sorted(extra))}")
-            try:
-                selector.parse(str(src.get("where", "*")))
-            except SelectorError as exc:
-                raise ConfigError(f"{where}.where: {exc}") from exc
         if "lock" in node.opts:
             require_str(node, "lock")
         if "mode" in node.opts and not isinstance(node.opts["mode"], int):
             raise ConfigError(f"node.{node.name}.mode must be an integer such as 0o600")
         if node.transient:
             raise ConfigError(f"node.{node.name}: toml-merge nodes cannot be transient")
+
+    def selectors(self, node: Node) -> dict[str, str]:
+        return {f"sources[{i}].where": str(src.get("where", "*")) for i, src in enumerate(node.opts["sources"])}
 
     def _target(self, node: Node, ctx: Ctx) -> Path:
         return ctx.path(node.opts["target"])

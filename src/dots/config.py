@@ -1,11 +1,10 @@
 """Manifest loading and validation.
 
+teli reads the manifest together with the hosts file, ``~/.config/hosts.toml``
+(see :mod:`teli.hosts`), which declares my accounts and their tags for several
+tools.  Hosts and selectors are teli's; the nodes are read here.
+
 Manifest layout (``~/.config/dots/config.toml``)::
-
-    hosts_from = ["~/.config/dee/config.toml"]   # optional: borrow [hosts.*]
-
-    [hosts.hokum]              # local declarations override borrowed ones
-    tags = ["home"]
 
     [node.NAME]
     kind = "toml-merge"        # copy | symlink | toml-merge | cmd
@@ -16,13 +15,16 @@ Manifest layout (``~/.config/dots/config.toml``)::
     ...                        # kind-specific options
 """
 
-import os
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import selector
-from .errors import ConfigError, SelectorError
+from teli import Entity, Model, Schema, TeliError
+from teli import hosts as teli_hosts
+
+from .errors import ConfigError
+
+# hosts_from named the file to take [hosts] from, before there was a hosts file.
+SCHEMA = Schema(teli_hosts.HOSTS, settings=("node", "hosts_from"))
 
 
 @dataclass(frozen=True)
@@ -39,11 +41,32 @@ class Node:
 @dataclass
 class Config:
     path: Path | None
-    hosts: dict[str, tuple[str, ...]]
+    model: Model
     nodes: dict[str, Node]
+    warnings: list[str] = field(default_factory=list)
+
+    def host(self, name: str | None = None) -> str | None:
+        """A host's declared name, given that or an alias; by default this account's, None if it has none."""
+        try:
+            return teli_hosts.find(self.model, name).name
+        except TeliError as exc:
+            if name:
+                raise ConfigError(str(exc)) from exc
+            return None
+
+    @property
+    def _hosts(self) -> dict[str, Entity]:
+        return {e.name: e for e in self.model.entities("hosts")}
 
     def tags_of(self, host: str) -> tuple[str, ...]:
-        return self.hosts.get(host, ())
+        return tuple(e.tags) if (e := self._hosts.get(host)) else ()
+
+    def matches(self, where: str, host: str) -> bool:
+        """Whether a selector selects the host.  None does if it is not declared."""
+        return host in {e.name for e in self.model.select("hosts", where)}
+
+    def is_declared(self, host: str) -> bool:
+        return host in self._hosts
 
     def order(self) -> list[str]:
         return topo_order(self.nodes)
@@ -59,33 +82,30 @@ def _as_list(value, what: str) -> list:
     raise ConfigError(f"{what} must be a string or list")
 
 
-def _hosts_from(table: dict) -> dict[str, tuple[str, ...]]:
-    out = {}
-    for name, spec in (table or {}).items():
-        if not isinstance(spec, dict):
-            raise ConfigError(f"hosts.{name} must be a table")
-        tags = _as_list(spec.get("tags"), f"hosts.{name}.tags")
-        out[name] = tuple(str(t) for t in tags)
-    return out
+def loads(text: str, path: Path | None = None) -> Config:
+    path = path or Path("<string>")
+    hosts_path = teli_hosts.default_path()
+    try:
+        model = SCHEMA.load(path, shared=[hosts_path], texts={path: text})
+    except TeliError as exc:
+        raise ConfigError(str(exc)) from exc
+    warnings = list(model.warnings)
+    if "hosts_from" in model.settings:
+        warnings.append(f"{path}: hosts_from has no effect and can go; hosts are from {hosts_path}")
 
-
-def parse(data: dict, path: Path | None = None) -> Config:
-    hosts: dict[str, tuple[str, ...]] = {}
-    for ref in _as_list(data.get("hosts_from"), "hosts_from"):
-        src = Path(os.path.expanduser(os.path.expandvars(str(ref))))
+    def check_where(expr: str, what: str) -> None:
         try:
-            with open(src, "rb") as fh:
-                hosts.update(_hosts_from(tomllib.load(fh).get("hosts")))
-        except FileNotFoundError:
-            continue  # a borrowed manifest that is not on this host is fine
-        except tomllib.TOMLDecodeError as exc:
-            raise ConfigError(f"{src}: {exc}") from exc
-    hosts.update(_hosts_from(data.get("hosts")))
+            model.selector("hosts", expr, what)
+        except TeliError as exc:
+            raise ConfigError(str(exc)) from exc
 
     from .kinds import registry  # late: kinds import this module
 
     nodes: dict[str, Node] = {}
-    for name, spec in (data.get("node") or {}).items():
+    table = model.settings.get("node", {})
+    if not isinstance(table, dict):
+        raise ConfigError("node must be a table")
+    for name, spec in table.items():
         if not isinstance(spec, dict):
             raise ConfigError(f"node.{name} must be a table")
         spec = dict(spec)
@@ -93,15 +113,14 @@ def parse(data: dict, path: Path | None = None) -> Config:
         if kind not in registry:
             raise ConfigError(f"node.{name}: unknown kind {kind!r} (have: {', '.join(sorted(registry))})")
         where = str(spec.pop("where", "*"))
-        try:
-            selector.parse(where)
-        except SelectorError as exc:
-            raise ConfigError(f"node.{name}.where: {exc}") from exc
+        check_where(where, f"node.{name}.where")
         needs = tuple(str(n) for n in _as_list(spec.pop("needs", None), f"node.{name}.needs"))
         transient = bool(spec.pop("transient", False))
         allow_tracked = bool(spec.pop("allow_tracked", False))
         node = Node(name, kind, where, needs, transient, allow_tracked, spec)
         registry[kind].validate(node)
+        for what, expr in registry[kind].selectors(node).items():
+            check_where(expr, f"node.{name}.{what}")
         nodes[name] = node
 
     for node in nodes.values():
@@ -109,14 +128,7 @@ def parse(data: dict, path: Path | None = None) -> Config:
             if need not in nodes:
                 raise ConfigError(f"node.{node.name}.needs: unknown node {need!r}")
     topo_order(nodes)  # reject cycles now
-    return Config(path, hosts, nodes)
-
-
-def loads(text: str, path: Path | None = None) -> Config:
-    try:
-        return parse(tomllib.loads(text), path)
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{path or '<string>'}: {exc}") from exc
+    return Config(path, model, nodes, warnings)
 
 
 def load(path: Path) -> Config:

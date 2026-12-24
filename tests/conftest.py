@@ -9,6 +9,21 @@ from dots.paths import Expander
 from dots.store import Store
 
 
+@pytest.fixture(autouse=True)
+def nothing_real(tmp_path_factory, monkeypatch):
+    """Keep every test away from this account's own hosts, config and state."""
+    root = tmp_path_factory.mktemp("account")
+    (root / "hosts.toml").touch()  # tests declare theirs in the manifest
+    monkeypatch.setenv("HOSTS_CONFIG", str(root / "hosts.toml"))
+    monkeypatch.setenv("HOME", str(root))
+    for var in ("DOTS_HOST", "TELI_HOST", "DOTS_CONFIG", "DOTS_STATE_DIR", "DOTS_CACHE_DIR", "DOTS_VCSH_DIR",
+                "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):  # fmt: skip
+        monkeypatch.delenv(var, raising=False)
+
+
+HOSTS = "[hosts.hokum]\n[hosts.haiku]\n[hosts.elsewhere]\n"
+
+
 class World:
     """A throwaway filesystem plus helpers to run the engine against it."""
 
@@ -26,13 +41,13 @@ class World:
     def read(self, rel: str) -> str:
         return (self.root / rel).read_text()
 
-    def cfg(self, text: str, hosts: str = ""):
+    def cfg(self, text: str, hosts: str = HOSTS):
         return config.loads(hosts + "\n" + text.replace("{root}", str(self.root)))
 
     def engine(self, cfg, host="hokum", dry_run=False, tracked=None) -> Engine:
         ctx = Ctx(
             host,
-            cfg.tags_of(host),
+            lambda where: cfg.matches(where, host),
             Expander(host, self.state, self.cache, self.root / "config"),
             self.state,
             self.cache,

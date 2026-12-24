@@ -4,8 +4,9 @@ import sys
 from pathlib import Path
 
 import click
+from teli.hosts import default_path as hosts_file
 
-from . import app, paths, selector, vcsh
+from . import app, paths, vcsh
 from .errors import DotsError
 from .install import install as do_install
 from .tracked import tracked_files
@@ -37,15 +38,21 @@ def _line(r, verbose: bool) -> None:
 class State:
     def __init__(self, config: Path | None, host: str | None, verbose: bool):
         self.config_path = config
-        self.host = host or app.current_host()
+        self.host = host  # as asked for, until cfg() finds its declared name
         self.verbose = verbose
 
     def cfg(self):
-        return app.load_config(self.config_path)
+        cfg = app.load_config(self.config_path)
+        self.host = app.current_host(cfg, self.host)
+        for w in cfg.warnings:
+            click.echo(f"dots: warning: {w}", err=True)
+        return cfg
 
     def header(self, cfg) -> None:
-        tags = " ".join(cfg.tags_of(self.host)) or "no tags"
-        click.echo(f"dots: host {self.host} ({tags})")
+        about = " ".join(cfg.tags_of(self.host)) or "no tags"
+        if not cfg.is_declared(self.host):
+            about = f"not in {hosts_file()}, so nothing is for it"
+        click.echo(f"dots: host {self.host} ({about})")
 
     def show(self, r) -> None:
         if r.status == "excluded" and not self.verbose:
@@ -57,7 +64,7 @@ class State:
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]}, no_args_is_help=True)
 @click.option("-c", "--config", type=click.Path(path_type=Path), help="Manifest [default: ~/.config/dots/config.toml].")
-@click.option("--host", help="Act as this host [default: short hostname, or $DOTS_HOST].")
+@click.option("--host", help="Act as this host [default: $DOTS_HOST, or found by hostname and login].")
 @click.option("-v", "--verbose", is_flag=True, help="Also list clean/excluded nodes; show diffs.")
 @click.pass_context
 def main(ctx, config, host, verbose):
@@ -168,25 +175,17 @@ def status(st: State):
 @main.command()
 @click.pass_obj
 def lint(st: State):
-    """Check the manifest: selectors, and targets that vcsh also tracks."""
+    """Check the manifest, and for targets that vcsh also tracks."""
 
     def go():
         cfg = st.cfg()
         st.header(cfg)
-        known = set(cfg.hosts) | {t for tags in cfg.hosts.values() for t in tags}
-        problems = 0
+        problems = len(cfg.warnings)
         ctx = app.make_ctx(cfg, st.host)
         from .kinds import registry
 
         tracked = tracked_files(paths.vcsh_repo_dir())
         for name, node in cfg.nodes.items():
-            exprs = [node.where] + [
-                str(s.get("where", "*")) for s in node.opts.get("sources", []) if isinstance(s, dict)
-            ]
-            for expr in exprs:
-                for word in selector.names_in(expr) - known:
-                    click.echo(f"  warning  {name}: selector mentions unknown host/tag {word!r}")
-                    problems += 1
             if node.allow_tracked:
                 continue
             for target in registry[node.kind].targets(node, ctx):
@@ -226,11 +225,13 @@ def install(with_dee, enable, exe, dry_run):
 
 
 def _alias(sub: str) -> None:
+    command = " ".join(vcsh.argv(sub, ()))
+
     @main.command(
         sub,
         context_settings={"ignore_unknown_options": True},
-        short_help=f"Alias for `vcsh {vcsh.REPO} {sub}`.",
-        help=f"Alias for `vcsh {vcsh.REPO} {sub}`; every further argument is passed through.",
+        short_help=f"Alias for `{command}`.",
+        help=f"Alias for `{command}`; every further argument is passed through.",
     )
     @click.argument("args", nargs=-1, type=click.UNPROCESSED)
     def alias(args):

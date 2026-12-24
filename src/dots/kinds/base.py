@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import selector
 from ..config import Node
 from ..errors import ConfigError
 from ..paths import Expander
@@ -22,17 +21,10 @@ KEY_OUT = "@key"  # Eval.out sentinel: the node's output digest is derived from 
 @dataclass
 class Ctx:
     host: str
-    tags: tuple[str, ...]
+    where: Callable[[str], bool]  # whether a selector selects this host
     expand: Expander
     state_dir: Path
     cache_dir: Path
-
-    @property
-    def names(self) -> frozenset[str]:
-        return frozenset((self.host, *self.tags))
-
-    def where(self, expr: str) -> bool:
-        return selector.matches(expr, self.names)
 
     def path(self, text: str) -> Path:
         return Path(self.expand(text))
@@ -68,6 +60,10 @@ class Kind:
 
     def validate(self, node: Node) -> None:
         """Raise ConfigError for a malformed node.  Called at load time."""
+
+    def selectors(self, node: Node) -> dict[str, str]:
+        """The host selectors in the node's own options, by where they are."""
+        return {}
 
     def evaluate(self, node: Node, ctx: Ctx, stamp: Stamp | None) -> Eval:
         raise NotImplementedError

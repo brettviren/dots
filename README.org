@@ -28,7 +28,10 @@ It only does work that is needed:
 | =cmd=       | a command: trigger, build step (=outputs=), probe (=check=)           |
 
 Paths accept =~=, =$VAR= and =@host @state @cache @config=.  Host selectors
-(=where=) use dee's grammar: =NAME=, =TAG=, =a+b=, =a,b=, =!a=, =*=.
+(=where=) are =NAME=, =TAG=, =a+b= (both), =a,b= (either), =!a= (not) and =*=, over
+the accounts and tags in =~/.config/hosts.toml=.  [[https://github.com/brettviren/teli][teli]] reads that file and the
+selectors, as it does for several other tools.  An unknown name or tag is an
+error.  On an account that the file does not list, dots does nothing.
 
 =toml-merge= sets owned keys from fragments (tables merge, arrays
 concatenate), deletes owned keys no fragment provides, preserves everything
@@ -41,6 +44,10 @@ else byte for byte, writes atomically, and takes an optional lock.
 - =dots status= / =dots lint=  last-applied times / manifest and vcsh checks
 - =dots push|pull|commit ARGS= aliases for =vcsh dots push|pull|commit ARGS= (exec'd, so
                                the editor, terminal and exit status are vcsh's)
+- =dots sync=                  alias for =clones --repo dots sync=: pull and push the vcsh repo
+                               =dots= on every host.  It commits nothing: uncommitted edits stay
+                               where they are.  Each host it changes then applies, if hooks
+                               are set up there.
 - =dots kick=                  ask for an apply (what hooks do)
 - =dots install [--enable]=    systemd user units; see below
 

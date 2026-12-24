@@ -12,7 +12,6 @@ from dots.errors import LockTimeout
 from dots.tracked import tracked_files
 
 MANIFEST = '''
-hosts_from = []
 [hosts.hokum]
 tags = ["home"]
 
@@ -85,7 +84,7 @@ def test_status_and_lint(env):
     assert dots("lint").exit_code == 0
 
 
-def test_lint_flags_tracked_target_and_unknown_selector(env, monkeypatch):
+def test_lint_flags_tracked_target(env, monkeypatch):
     home = env.root / "home"
     home.mkdir()
     repos = env.root / "vcsh/repo.d"
@@ -98,11 +97,20 @@ def test_lint_flags_tracked_target_and_unknown_selector(env, monkeypatch):
     monkeypatch.setenv("DOTS_VCSH_DIR", str(repos))
     monkeypatch.setenv("HOME", str(home))
     text = (env.root / "config/dots/config.toml").read_text().replace(str(env.root / "dst"), str(home / "dst"))
-    text += '\n[node.x]\nkind="cmd"\nrun="true"\nwhere="nobody-knows"\n'
     cfg = env.write("lint.toml", text)
     res = dots("-c", str(cfg), "lint")
     assert res.exit_code == 1
-    assert "tracked by vcsh repo 'dots'" in res.output and "nobody-knows" in res.output
+    assert "tracked by vcsh repo 'dots'" in res.output
+
+
+def test_undeclared_account_is_left_alone(env, monkeypatch):
+    monkeypatch.delenv("DOTS_HOST")
+    monkeypatch.setattr("socket.gethostname", lambda: "stranger.example.org")
+    res = dots("apply")
+    assert res.exit_code == 0 and "host stranger (not in " in res.output and "up to date" in res.output
+    assert not (env.root / "dst").exists() and not (env.root / "reloads").exists()
+    res = dots("--host", "stranger", "apply")
+    assert res.exit_code == 2 and "no host 'stranger'" in res.output
 
 
 def test_tracked_files_ignores_hook_git_env(env, monkeypatch):

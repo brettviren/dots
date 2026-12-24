@@ -9,10 +9,6 @@ class ConfigError(DotsError):
     """The manifest is invalid."""
 
 
-class SelectorError(ConfigError):
-    """A host selector expression could not be parsed."""
-
-
 class NodeError(DotsError):
     """A node could not be evaluated or applied."""
 

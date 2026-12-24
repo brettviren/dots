@@ -16,13 +16,17 @@ from .tracked import tracked_files
 MAX_PASSES = 5
 
 
-def current_host() -> str:
-    return os.environ.get("DOTS_HOST") or socket.gethostname().split(".")[0]
+def current_host(cfg: Config, name: str | None = None) -> str:
+    """The declared name of a host, by default of this account.
+
+    An account that is not declared goes by its hostname, and nothing is selected for it.
+    """
+    return cfg.host(name or os.environ.get("DOTS_HOST")) or socket.gethostname().split(".")[0]
 
 
 def make_ctx(cfg: Config, host: str) -> Ctx:
     state, cache = paths.state_dir(), paths.cache_dir()
-    return Ctx(host, cfg.tags_of(host), Expander(host, state, cache, paths.config_home()), state, cache)
+    return Ctx(host, lambda where: cfg.matches(where, host), Expander(host, state, cache, paths.config_home()), state, cache)
 
 
 def make_engine(cfg: Config, host: str, dry_run: bool, on_result=None) -> Engine:
