@@ -19,3 +19,4 @@ wheels
 build
 *.egg-info
 uv.lock
+.python-version
