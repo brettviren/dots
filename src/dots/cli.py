@@ -7,6 +7,7 @@ import click
 from teli.hosts import default_path as hosts_file
 
 from . import app, paths, vcsh
+from .completions import add_completions
 from .errors import DotsError
 from .install import install as do_install
 from .tracked import tracked_files
@@ -75,6 +76,9 @@ def main(ctx, config, host, verbose):
     content and its upstream nodes' outputs) changed or its target drifted.
     """
     ctx.obj = State(config, host, verbose)
+
+
+add_completions(main, "dots")
 
 
 def verbose_option(fn):

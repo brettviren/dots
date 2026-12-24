@@ -51,6 +51,19 @@ else byte for byte, writes atomically, and takes an optional lock.
 - =dots kick=                  ask for an apply (what hooks do)
 - =dots install [--enable]=    systemd user units; see below
 
+* Shell completion
+
+#+begin_example
+dots completions                  # print code for the current shell
+dots completions -s fish          # ... for a given shell (bash, zsh, fish, powershell)
+dots completions -i               # install it where the shell finds it
+dots completions -s zsh -o ~/.zfunc/_dots
+#+end_example
+
+=-i= knows the per-user location for bash (needs the bash-completion package)
+and fish.  For zsh, put =fpath+=~/.zfunc= before =compinit= in =~/.zshrc=.  An
+existing file is only overwritten with =-f=.
+
 * Hooks
 
 A hook only has to leave a kick.  =dots install= writes =dots-apply.service=,
