@@ -7,6 +7,7 @@ import click
 from teli.hosts import default_path as hosts_file
 
 from . import app, paths, vcsh
+from .completers import complete_host, complete_node
 from .completions import add_completions
 from .errors import DotsError
 from .install import install as do_install
@@ -65,7 +66,7 @@ class State:
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]}, no_args_is_help=True)
 @click.option("-c", "--config", type=click.Path(path_type=Path), help="Manifest [default: ~/.config/dots/config.toml].")
-@click.option("--host", help="Act as this host [default: $DOTS_HOST, or found by hostname and login].")
+@click.option("--host", shell_complete=complete_host, help="Act as this host [default: $DOTS_HOST, or found by hostname and login].")
 @click.option("-v", "--verbose", is_flag=True, help="Also list clean/excluded nodes; show diffs.")
 @click.pass_context
 def main(ctx, config, host, verbose):
@@ -103,7 +104,7 @@ def _run(fn):
 
 
 @main.command()
-@click.argument("nodes", nargs=-1)
+@click.argument("nodes", nargs=-1, shell_complete=complete_node)
 @click.option("--check", is_flag=True, help="Exit 1 if anything would change.")
 @verbose_option
 @click.pass_obj
@@ -126,8 +127,9 @@ def plan(st: State, nodes, check):
 
 
 @main.command("apply")
-@click.argument("nodes", nargs=-1)
-@click.option("--force", "forced", multiple=True, metavar="NODE", help="Run NODE even if up to date (repeatable).")
+@click.argument("nodes", nargs=-1, shell_complete=complete_node)
+@click.option("--force", "forced", multiple=True, metavar="NODE", shell_complete=complete_node,
+              help="Run NODE even if up to date (repeatable).")
 @click.option("--no-wait", is_flag=True, help="Give up at once if another apply is running.")
 @verbose_option
 @click.pass_obj
@@ -213,7 +215,7 @@ def kick():
 @main.command()
 @click.option("--dee/--no-dee", "with_dee", default=None, help="Also order dots-apply before dee-sync [default: if dee exists].")
 @click.option("--enable", is_flag=True, help="daemon-reload and enable --now dots-apply.path.")
-@click.option("--exe", help="Path of the dots executable for the unit [default: found on PATH].")
+@click.option("--exe", type=click.Path(readable=False), metavar="TEXT", help="Path of the dots executable for the unit [default: found on PATH].")
 @click.option("-n", "--dry-run", is_flag=True, help="Print the units; write nothing.")
 def install(with_dee, enable, exe, dry_run):
     """Write the systemd user units that run `dots apply` after kicks."""

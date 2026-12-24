@@ -64,6 +64,9 @@ dots completions -s zsh -o ~/.zfunc/_dots
 and fish.  For zsh, put =fpath+=~/.zfunc= before =compinit= in =~/.zshrc=.  An
 existing file is only overwritten with =-f=.
 
+Nodes (of =plan= and =apply=) complete from the manifest, those for this host or
+the one given with =--host=.  =--host= completes declared hosts and aliases.
+
 * Hooks
 
 A hook only has to leave a kick.  =dots install= writes =dots-apply.service=,
